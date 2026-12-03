@@ -634,12 +634,14 @@ FORM_HTML = """<!DOCTYPE html>
       <div class="field">
         <label>
           GSC ZIP Export
-          <span class="badge-required">Required</span>
+          <span class="badge-optional">Optional</span>
         </label>
-        <input type="file" name="gsc_zip" accept=".zip" required>
+        <input type="file" name="gsc_zip" accept=".zip">
         <div class="hint">
           Google Search Console → Performance → Export → Download ZIP.
           The ZIP must contain <strong>Queries.csv</strong> and <strong>Chart.csv</strong>.
+          Leave blank if the client has no Search Console. The dashboard is then scored
+          without it and says so.
         </div>
       </div>
 
@@ -785,8 +787,6 @@ def _parse_uploads(tmpdir):
     _log_uploaded_files()
 
     missing = []
-    if not f.get("gsc_zip") or f["gsc_zip"].filename == "":
-        missing.append("GSC ZIP export")
     if not f.get("trends1") or f["trends1"].filename == "":
         missing.append("Google Trends Export 1 (brand vs competitors)")
     if not f.get("trends2") or f["trends2"].filename == "":
@@ -794,7 +794,9 @@ def _parse_uploads(tmpdir):
     if missing:
         raise ValueError("Missing required file(s): " + ", ".join(missing))
 
-    gsc_zip_path = _save(f["gsc_zip"], tmpdir, "gsc.zip")
+    gsc_zip_path = None
+    if f.get("gsc_zip") and f["gsc_zip"].filename:
+        gsc_zip_path = _save(f["gsc_zip"], tmpdir, "gsc.zip")
     trends1_path = _save(f["trends1"], tmpdir, "trends1.csv")
     trends2_path = _save(f["trends2"], tmpdir, "trends2.csv")
 
@@ -821,11 +823,17 @@ def _parse_uploads(tmpdir):
     brand_key = all_keys[0]
     rivals = all_keys[1:]
 
-    gsc_extract_dir = os.path.join(tmpdir, "gsc_extract")
-    try:
-        G_data = parse_gsc.load_from(gsc_zip_path, gsc_extract_dir, brand_key)
-    except Exception as e:
-        raise ValueError(f"Failed to parse GSC ZIP: {e}")
+    # GSC is optional, like GA4 and social: a client with no Search Console is
+    # scored without it (spec 4.1: impressions, clicks and position are excluded
+    # and DATA_GAP_GSC is raised) and the dashboard says so. An empty G keeps the
+    # shape the engine and generator already read.
+    G_data = {"share": 0, "months": {}, "position": {}, "ctr": {}}
+    if gsc_zip_path:
+        gsc_extract_dir = os.path.join(tmpdir, "gsc_extract")
+        try:
+            G_data = parse_gsc.load_from(gsc_zip_path, gsc_extract_dir, brand_key)
+        except Exception as e:
+            raise ValueError(f"Failed to parse GSC ZIP: {e}")
 
     A = {}
     ga4_warnings = []
@@ -1168,9 +1176,9 @@ def render_update_form(client_config, client_id, error=None):
     <div class="card">
       <div class="card-title">Search Files</div>
       <div class="field">
-        <label>GSC ZIP Export <span class="badge-required">Required</span></label>
-        <input type="file" name="gsc_zip" accept=".zip" required>
-        <div class="hint">Google Search Console → Performance → Export → Download ZIP.</div>
+        <label>GSC ZIP Export <span class="badge-optional">Optional</span></label>
+        <input type="file" name="gsc_zip" accept=".zip">
+        <div class="hint">Google Search Console → Performance → Export → Download ZIP. Leave blank if the client has none.</div>
       </div>
       <hr class="divider">
       <div class="field">

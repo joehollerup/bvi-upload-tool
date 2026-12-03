@@ -83,6 +83,33 @@ function bigNum(v) {
 """
 
 
+def _scope_note(gsc, A, S):
+    """Which sources this score was built without, or None when GSC is present.
+
+    A client with no Search Console is scored without it (the spec drops the
+    GSC signals and raises DATA_GAP_GSC). The dashboard used to say nothing, and
+    still labelled the client with the tier's confidence, which overstates a score
+    that rests on far less data. The note names what is missing and, when only
+    Google Trends is left, says what the score then is: share of search against
+    competitors plus category movement. GA4 and social being absent alone do not
+    trigger it, to leave existing dashboards unchanged.
+    """
+    if gsc:
+        return None
+    missing = ["Search Console"]
+    if not A:
+        missing.append("Google Analytics")
+    if not S:
+        missing.append("organic social")
+    listed = missing[0] if len(missing) == 1 else ", ".join(missing[:-1]) + " and " + missing[-1]
+    note = ("Not included in this score: %s. Missing sources are left out, not estimated, "
+            "so the score rests on the data that remains." % listed)
+    if len(missing) == 3:
+        note += (" With only Google Trends, this is a read of share of search against "
+                 "competitors and category movement, not a full awareness index.")
+    return note
+
+
 def _baseline_period_text(r):
     """"Baseline: 24 months, Oct '23 - Sep '25" — what the baseline was built from.
 
@@ -165,6 +192,7 @@ def _build_data_block(cfg, T, G_data, A, S):
     cat3 = cfg.get("cat3")
 
     comp, cat, gsc = T["comp"], T["cat"], G_data["months"]
+    scope_note = _scope_note(gsc, A, S)
     position = G_data.get("position", {})
     ctr = G_data.get("ctr", {})
 
@@ -389,6 +417,7 @@ def _build_data_block(cfg, T, G_data, A, S):
             f'gscImpressionsUnreliable:{"true" if gsc_unreliable else "false"},'
             f'baselineNotLockedText:{js_str(baseline_not_locked_text) if baseline_not_locked_text else "null"},'
             f'baselinePeriod:{js_str(_baseline_period_text(r)) if _baseline_period_text(r) else "null"},'
+            f'scopeNote:{js_str(scope_note) if scope_note else "null"},'
             f'trendsIdx:{jnum(kg)},trendsIdxDelta:{jnum(ti_d,0)},trendsYoY:{jnum(yoy,0)},'
             f'directSessions:{jnum(ds)},directSessionsDelta:null,'
             f'directPct:{jnum(dpct)},directPctDelta:null,'
@@ -589,6 +618,17 @@ def _get_repl_list(cfg):
          '${scoreBand(adjBVI).meaning}</div>\n'
          '          ${d.baselinePeriod?`<div style="font-size:9.5px;color:#8A8782;'
          'margin-bottom:10px;line-height:1.4">${d.baselinePeriod}</div>`:""}'),
+        # Scope banner: a client scored without Search Console says what is
+        # missing. Anchored on text no colour replacement touches.
+        ('<strong>Moving baseline</strong> — ${d.baselineNotLockedText}</div>`:""}',
+         '<strong>Moving baseline</strong> — ${d.baselineNotLockedText}</div>`:""}\n\n'
+         '    ${d.scopeNote?`<div style="background:#FBF3DF;border:0.5px solid #FFCF70;border-radius:6px;'
+         'padding:7px 14px;margin-bottom:14px;font-size:11px;color:#4A4845"><strong>Limited data</strong> '
+         '— ${d.scopeNote}</div>`:""}'),
+        # The confidence badge names the tier; for a score built on less data it
+        # says so instead.
+        ('${tierLabel} confidence</div>',
+         '${d.scopeNote?"Limited data":tierLabel+" confidence"}</div>'),
         # UX-3a: Digital no-data guard
         ('if(dimId==="digital") {\n    const status = statusFromContribution(d.digitalContribution);',
          'if(dimId==="digital") {\n'
